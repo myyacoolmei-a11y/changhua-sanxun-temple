@@ -1616,4 +1616,74 @@ window.sxPersonLinkVersion='2026-11-06-v5';
   #sx-people-directory .sx-person-row{grid-template-columns:minmax(88px,1.2fr) minmax(95px,1fr) minmax(70px,.7fr) minmax(80px,.8fr) minmax(205px,auto)!important;column-gap:10px!important;padding-left:10px!important;padding-right:10px!important}
 }
 </style>
+<style id="sx-family-profile-fix-20261116">
+.sx-family-profile{background:#fff;border:1px solid #d8e9e4;border-radius:16px;padding:18px 21px;margin:14px 0 18px}
+.sx-family-profile h3{margin:0 0 12px;color:#174a53;font-size:17px}
+.sx-family-profile-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
+.sx-family-profile-item{display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid #deebe7;background:#f4faf8;border-radius:10px;padding:12px 14px}
+.sx-family-profile-item .sx-family-role{display:block;font-size:12px;color:#6f8789;margin-bottom:3px}
+.sx-family-profile-item button{border:0;background:transparent;color:#087f7a;text-decoration:underline;font:inherit;font-weight:700;cursor:pointer;padding:0;text-align:left}
+.sx-family-profile-empty{color:#82969a;font-size:13px}
+@media(max-width:600px){.sx-family-profile{padding:14px}.sx-family-profile-list{grid-template-columns:1fr}}
+</style>
+<script id="sx-family-profile-fix-20261116">
+/* Display relationships already stored on the person records. No schema or storage changes. */
+(function(){
+  'use strict';
+  const asId=value=>String(value??'').trim();
+  const people=()=>Array.isArray(db?.['信眾管理'])?db['信眾管理']:[];
+  const inverse={'配偶':'配偶','父母':'子女','子女':'父母','兄弟姊妹':'兄弟姊妹','祖父母':'孫子女','孫子女':'祖父母','其他親屬':'其他親屬','其他':'其他'};
+  function linksFor(person){
+    const result=new Map(), id=asId(person._id);
+    const add=(otherId,type)=>{
+      const linked=people().find(p=>asId(p._id)===asId(otherId));
+      if(!linked||asId(otherId)===id)return;
+      if(!result.has(asId(otherId)))result.set(asId(otherId),{person:linked,type:String(type||'其他')});
+    };
+    (Array.isArray(person._relations)?person._relations:[]).forEach(link=>add(link?.id,link?.type));
+    // Display the inverse link, even if older data was only saved on one side.
+    people().forEach(other=>(Array.isArray(other._relations)?other._relations:[]).forEach(link=>{
+      if(asId(link?.id)===id)add(other._id,inverse[link.type]||link.type||'其他');
+    }));
+    return [...result.values()];
+  }
+  function showFamily(id){
+    const person=people().find(p=>asId(p._id)===asId(id));
+    const root=document.getElementById('content');
+    if(!person||!root)return;
+    root.querySelector('#sx-family-profile-panel')?.remove();
+    const anchor=root.querySelector('.sx-person-basics');
+    const header=root.querySelector('.moduleHead');
+    if(!anchor&&!header)return;
+    const panel=document.createElement('section');panel.id='sx-family-profile-panel';panel.className='sx-family-profile';
+    const title=document.createElement('h3');title.textContent='家庭關係（已綁定信眾）';panel.appendChild(title);
+    const links=linksFor(person);
+    if(!links.length){const empty=document.createElement('div');empty.className='sx-family-profile-empty';empty.textContent='尚未建立正式家庭關聯；「家庭成員」文字備註不等於關聯綁定。';panel.appendChild(empty)}
+    else{
+      const list=document.createElement('div');list.className='sx-family-profile-list';
+      links.forEach(link=>{
+        const item=document.createElement('div');item.className='sx-family-profile-item';
+        const info=document.createElement('div');const role=document.createElement('span');role.className='sx-family-role';role.textContent=link.type;
+        const button=document.createElement('button');button.type='button';button.textContent=link.person['姓名']||'未命名信眾';
+        button.title='查看信眾詳細資料';button.onclick=()=>window.sanxunProfile(link.person._id);
+        info.append(role,button);item.appendChild(info);list.appendChild(item);
+      });panel.appendChild(list);
+    }
+    if(anchor)anchor.after(panel);else header.after(panel);
+  }
+  const original=window.sanxunProfile;
+  if(typeof original==='function')window.sanxunProfile=function(id,tab){
+    const result=original.apply(this,arguments);
+    showFamily(id);
+    return result;
+  };
+  // Handle an already-open profile if this script is evaluated after navigation.
+  const hash=String(location.hash||'');
+  if(hash.startsWith('#sxprofile=')){
+    try{const id=decodeURIComponent(hash.slice('#sxprofile='.length));
+      if(document.querySelector('#content .sx-person-basics'))showFamily(id);
+    }catch(e){console.warn('家庭關係顯示初始化失敗',e)}
+  }
+})();
+</script>
 </body></html>
