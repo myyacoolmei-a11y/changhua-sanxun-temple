@@ -130,8 +130,8 @@ function money(v){return Number(String(v||'').replace(/[^0-9.-]/g,''))||0}
 function fmt(v){return 'NT$ '+v.toLocaleString('zh-TW')}
 function displayVal(k,v){return (k==='金額'||k==='費用'||k==='活動費用'||k==='捐款金額')&&v!==''&&v!=null?esc(String(v).startsWith('NT$')?v:fmt(money(v))):esc(v||'—')}
 function newId(){return 'r'+Date.now().toString(36)+Math.random().toString(36).slice(2,8)}
-function renderRows(name,q=''){const fields=fieldMap[name];const filtered=db[name].filter(r=>fields.some(k=>String(r[k]||'').toLowerCase().includes(q.toLowerCase())));document.getElementById('rows').innerHTML=filtered.map(r=>`<tr>${fields.map(k=>`<td>${displayVal(k,r[k])}</td>`).join('')}<td style="white-space:nowrap"><button class="secondary tiny" onclick="openEditor('${name}','${r._id}')">編輯</button> <button class="secondary tiny danger" onclick="deleteRecord('${name}','${r._id}')">刪除</button></td></tr>`).join('')||`<tr><td colspan="${fields.length+1}" style="text-align:center;padding:35px;color:#84999e">目前沒有符合的資料</td></tr>`;document.getElementById('count').textContent=`共 ${filtered.length} 筆資料`}
-function modulePage(name){const fields=fieldMap[name];document.getElementById('content').innerHTML=`<div class="moduleHead"><div><h1>${esc(name)}</h1><p>彰化三巡府 ／ ${esc(name)} ／ 資料管理</p></div><div class="actionbar"><button class="secondary" onclick="exportCsv('${name}')">↓ 匯出 CSV</button><button class="primary" onclick="openEditor('${name}')">＋ 新增資料</button></div></div><div class="datawrap"><div class="filters"><input id="filter" placeholder="⌕ 搜尋${esc(name)}..." oninput="renderRows('${name}',this.value)"></div><div class="countNote" id="count"></div><div class="tableScroll"><table><thead><tr>${fields.map(k=>`<th>${esc(k)}</th>`).join('')}<th>操作</th></tr></thead><tbody id="rows"></tbody></table></div></div><div class="notice">可新增、編輯、刪除示範資料。登入後的資料由雲端同步功能管理；請至「宮務行政 → 系統設定」查看同步狀態，並確認備份是否成功。</div>`;renderRows(name);if(name==='財務管理'){const el=document.querySelector('#content .datawrap');if(el){const p=document.createElement('p');p.className='notice';p.textContent='新增財務時，先選收入／支出，再選客戶指定的財務分類。舊紀錄與自訂分類保留；問事預約不會自動列入收入。';el.appendChild(p)}}}
+function renderRows(name,q=''){const fields=fieldMap[name];const filtered=db[name].filter(r=>name==='活動管理'?window.sxActivityMatches(r,q):fields.some(k=>String(r[k]||'').toLowerCase().includes(q.toLowerCase())));document.getElementById('rows').innerHTML=filtered.map(r=>`<tr>${fields.map(k=>`<td>${displayVal(k,r[k])}</td>`).join('')}<td style="white-space:nowrap"><button class="secondary tiny" onclick="openEditor('${name}','${r._id}')">編輯</button> <button class="secondary tiny danger" onclick="deleteRecord('${name}','${r._id}')">刪除</button></td></tr>`).join('')||`<tr><td colspan="${fields.length+1}" style="text-align:center;padding:35px;color:#84999e">目前沒有符合的資料</td></tr>`;document.getElementById('count').textContent=`共 ${filtered.length} 筆資料`}
+function modulePage(name){const fields=fieldMap[name];document.getElementById('content').innerHTML=`<div class="moduleHead"><div><h1>${esc(name)}</h1><p>彰化三巡府 ／ ${esc(name)} ／ 資料管理</p></div><div class="actionbar"><button class="secondary" onclick="exportCsv('${name}')">↓ 匯出 CSV</button><button class="primary" onclick="openEditor('${name}')">＋ 新增資料</button></div></div><div class="datawrap"><div class="filters"><input id="filter" placeholder="${name==='活動管理'?'⌕ 搜尋活動、參加者姓名或電話...':'⌕ 搜尋'+esc(name)+'...'}" oninput="renderRows('${name}',this.value)"></div><div class="countNote" id="count"></div><div class="tableScroll"><table><thead><tr>${fields.map(k=>`<th>${esc(k)}</th>`).join('')}<th>操作</th></tr></thead><tbody id="rows"></tbody></table></div></div><div class="notice">可新增、編輯、刪除示範資料。登入後的資料由雲端同步功能管理；請至「宮務行政 → 系統設定」查看同步狀態，並確認備份是否成功。</div>`;renderRows(name);if(name==='財務管理'){const el=document.querySelector('#content .datawrap');if(el){const p=document.createElement('p');p.className='notice';p.textContent='新增財務時，先選收入／支出，再選客戶指定的財務分類。舊紀錄與自訂分類保留；問事預約不會自動列入收入。';el.appendChild(p)}}}
 function openEditor(name,id){const r=id?db[name].find(x=>x._id===id):null;const fields=fieldMap[name];document.getElementById('editOverlay')?.remove();let html=`<div class="modalBackdrop" id="editOverlay"><div class="modalBox"><h2>${r?'編輯':'新增'}${esc(name)}資料</h2><div class="muted" style="font-size:12px">資料將依目前帳號授權與雲端同步狀態儲存</div><form id="recordForm"><div class="formGrid">${fields.map((k,i)=>{const val=r?.[k]??(name==='財務管理'&&k==='收支類型'?'收入':'');const isLong=/備註|紀錄|關懷內容|家庭成員|地址|連結|摘要/.test(k);const opt=(name==='財務管理'&&k==='分類')?sanxunFinanceOptions(r?.['收支類型']||'收入',String(val)):(name==='財務管理'&&k==='信眾')?[...new Set((db['信眾管理']||[]).map(p=>String(p['姓名']||'').trim()).filter(Boolean)),...(val&&!((db['信眾管理']||[]).some(p=>p['姓名']===val))?[val]:[])]:choices[k];const roleField=k==='宮廟職位';const typ=/日期|生日|期限|聯繫|提醒|參訪/.test(k)&&!k.includes('農曆')?'date':/金額|費用|人數/.test(k)?'text':'text';return `<label class="field ${isLong?'wide':''}"><span>${esc(k)}</span>${roleField?`<div class="sx-role-options">${templeRoles.map(v=>`<label class="sx-role-option"><input type="checkbox" name="roleChoice" value="${esc(v)}" ${String(val).split('、').includes(v)?'checked':''}>${esc(v)}</label>`).join('')}</div><input name="roleOther" placeholder="其他職位（可自行輸入）" value="${esc(String(val).split('、').filter(v=>!templeRoles.includes(v)).join('、'))}">`:opt?`<select name="f${i}"><option value="">請選擇</option>${opt.map(v=>`<option value="${esc(v)}" ${val===v?'selected':''}>${esc(v)}</option>`).join('')}</select>`:isLong?`<textarea name="f${i}">${esc(val)}</textarea>`:`<input name="f${i}" type="${typ}" value="${esc(val)}" ${i===0?'required':''} placeholder="請輸入${esc(k)}">`}</label>`}).join('')}</div><div class="modalActions"><button type="button" class="secondary" onclick="document.getElementById('editOverlay').remove()">取消</button><button class="primary" type="submit">儲存資料</button></div></form></div></div>`;document.body.insertAdjacentHTML('beforeend',html);
 if(name==='財務管理'){
  const form=document.getElementById('recordForm');
@@ -1406,6 +1406,52 @@ window.sxPersonLinkVersion='2026-11-06-v5';
 #sx-type-guidance{margin:0 0 15px;background:#f2faf8;border:1px solid #c9e7df;border-radius:10px;padding:11px 14px;color:#26545a;font-size:13px;line-height:1.6}
 .sx-profile-quick{background:#f7fffc!important;border-color:#a8d7ce!important;color:#176b65!important}
 </style>
+<script id="sx-search-attendee-v1">
+/* 活動搜尋：活動標題 + 報名名冊 + 問事預約。只讀取已載入的資料。 */
+(function(){
+  'use strict';
+  const str=x=>String(x??'').trim();
+  const norm=x=>str(x).toLocaleLowerCase('zh-Hant').replace(/[\s\-()（）]/g,'');
+  const all=(name)=>Array.isArray(db?.[name])?db[name]:[];
+  window.sxActivityAttendees=function(a){
+    if(!a)return [];
+    const found=[];const add=(name,phone,personId,source)=>{
+      const obj={name:str(name),phone:str(phone),personId:str(personId),source};
+      if(!obj.name&&!obj.phone)return;
+      if(!found.some(p=>p.name===obj.name&&p.phone===obj.phone&&p.personId===obj.personId))found.push(obj);
+    };
+    const people=all('信眾管理');
+    if(a._calendarType==='consultation'){
+      const b=a._booking||{};
+      const p=people.find(x=>str(x._id)===str(b.personId));
+      add(b.name||p?.['姓名'],b.phone||p?.['電話'],p?._id||b.personId,'問事預約');
+    }else{
+      const records=(typeof rosters!=='undefined'&&rosters&&Array.isArray(rosters[a._id]))?rosters[a._id]:[];
+      records.forEach(r=>{
+        const p=people.find(x=>str(x._id)===str(r.personId));
+        add(p?.['姓名']||r.name||r['姓名'],p?.['電話']||r.phone||r['電話'],p?._id||r.personId,'報名名冊');
+      });
+      // 只關聯活動名稱相同的參與紀錄，避免錯誤串到其他活動。
+      const title=norm(a['活動名稱']);
+      if(title)all('參與紀錄').filter(r=>norm(r['活動／服務'])===title).forEach(r=>{
+        const person=people.find(p=>str(p._id)===str(r.personId)||str(p['姓名'])===str(r['信眾']));
+        add(person?.['姓名']||r['信眾'],person?.['電話']||r['電話'],person?._id||r.personId,'參與紀錄');
+      });
+    }
+    return found;
+  };
+  window.sxActivityMatches=function(a,term){
+    const q=norm(term);if(!q)return true;
+    const fields=fieldMap?.['活動管理']||[];
+    if(fields.some(f=>norm(a[f]).includes(q)))return true;
+    return window.sxActivityAttendees(a).some(p=>norm(p.name).includes(q)||norm(p.phone).includes(q));
+  };
+  window.sxActivityMatchedAttendees=function(a,term){
+    const q=norm(term);if(!q)return [];
+    return window.sxActivityAttendees(a).filter(p=>norm(p.name).includes(q)||norm(p.phone).includes(q));
+  };
+})();
+</script>
 <script id="sx-activity-type-split-v7">
 /* 將共用活動資料表中的「問事預約」與正式宮廟活動分流呈現；不刪除、不搬移既有資料。 */
 (function(){
@@ -1428,7 +1474,7 @@ window.sxPersonLinkVersion='2026-11-06-v5';
  function filteredActivities(){
    const q=key(document.getElementById('filter')?.value).toLowerCase();
    const fields=fieldMap?.['活動管理']||[];
-   return allActivities().filter(r=>fields.some(k=>key(r[k]).toLowerCase().includes(q)));
+   return allActivities().filter(r=>window.sxActivityMatches(r,q));
  }
  function fixRows(){
    if(current!=='活動管理')return;
@@ -1469,7 +1515,16 @@ window.sxPersonLinkVersion='2026-11-06-v5';
          const b=document.createElement('button');b.type='button';b.className='secondary tiny';b.dataset.sxRoster='1';b.textContent='報名名冊';b.onclick=()=>originalShowActivity(r._id);ops.prepend(b);
        }
      }
-   });
+   const q=key(document.getElementById('filter')?.value).trim();
+   if(q){
+     const who=window.sxActivityMatchedAttendees(r,q);
+     if(who.length){
+       const note=document.createElement('div');note.className='sx-attendee-search-hit';
+       note.textContent='符合參加者：'+who.map(x=>x.name||x.phone).join('、');
+       first.appendChild(note);
+     }
+   }
+  });
    // 不再於表格下方另外複製一份問事預約清單，以免同一人同一筆出現兩次。
    document.getElementById('sx-booking-links')?.remove();
    const host=document.querySelector('#content .datawrap');
@@ -1686,4 +1741,4 @@ window.sxPersonLinkVersion='2026-11-06-v5';
   }
 })();
 </script>
-</body></html>
+<style id="sx-attendee-search-style">.sx-attendee-search-hit{margin-top:5px;padding:4px 8px;border-radius:6px;background:#eaf7f3;color:#167165;font-size:12px;line-height:1.5;overflow-wrap:anywhere}</style></body></html>
