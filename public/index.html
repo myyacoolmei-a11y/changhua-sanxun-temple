@@ -176,13 +176,57 @@ modulePage = function(name){oldModulePage(name);if(name==='信眾管理'){
 openEditor = function(name,id){oldOpenEditor(name,id);if(name!=='信眾管理')return;
  const record=id?db[name].find(x=>x._id===id):null;
  const form=document.getElementById('recordForm');if(!form)return;
- const block=document.createElement('div');block.className='family-editor';block.innerHTML=`<h3>家庭關係綁定</h3><div class="family-small">搜尋或選擇其他已建立的信眾，並指定關係。儲存後會同步建立雙向關聯。</div><div id="familySelected"></div><div class="family-row"><select id="familyTarget"><option value="">選擇關聯信眾</option>${db[name].filter(x=>x._id!==id).map(x=>`<option value="${esc(x._id)}">${esc(x['姓名'])}｜${esc(x['電話']||'無電話')}</option>`).join('')}</select><select id="familyType">${familyTypes.map(t=>`<option value="${t}">${t}</option>`).join('')}</select><button class="secondary" type="button" id="familyAdd">＋ 加入</button></div><div class="family-small">如對方尚未建檔，請先儲存這位信眾，再新增對方並建立關聯。</div>`;
+ const block=document.createElement('div');block.className='family-editor';block.innerHTML=`<h3>家庭關係綁定（家人也是信眾時）</h3><div class="family-small">若家人已在信眾名冊，選擇姓名與關係後按「＋加入」，最後按「儲存資料」。未建立信眾檔案的家人，請直接填寫上方「家庭成員」文字欄位；兩種資料都會保留。</div><div id="familySelected"></div><div class="family-row"><select id="familyTarget"><option value="">選擇關聯信眾</option>${db[name].filter(x=>x._id!==id).map(x=>`<option value="${esc(x._id)}">${esc(x['姓名'])}｜${esc(x['電話']||'無電話')}</option>`).join('')}</select><select id="familyType">${familyTypes.map(t=>`<option value="${t}">${t}</option>`).join('')}</select><button class="secondary" type="button" id="familyAdd">＋ 加入</button></div><div class="family-small">家人尚未建檔也能直接填寫「家庭成員」，不必強制建立新信眾。日後家人建檔後，可再回來綁定。</div>`;
+ const manual=form.querySelector('textarea[name="f'+fieldMap[name].indexOf('家庭成員')+'"]');
+ if(manual){manual.placeholder='可自由填寫尚未建檔的家人，例如：張小美（母親）、張大明（兒子）';const hint=document.createElement('div');hint.className='family-small';hint.textContent='自由填寫：家人不一定要是信眾；有信眾檔案時再使用下方正式關聯。';manual.after(hint)}
  form.querySelector('.modalActions').before(block);
  let links=(record?familyLinks(record._id):[]).map(x=>({...x}));
  function draw(){document.getElementById('familySelected').innerHTML=links.length?links.map((x,i)=>`<span class="family-chip">${esc(familyName(x.id))} · ${esc(x.type)} <button type="button" class="secondary tiny" data-remove="${i}">解除</button></span>`).join(''):'<div class="family-small">目前沒有關聯信眾</div>';document.querySelectorAll('[data-remove]').forEach(b=>b.onclick=()=>{links.splice(Number(b.dataset.remove),1);draw()})}
  draw();document.getElementById('familyAdd').onclick=()=>{const target=document.getElementById('familyTarget').value;const type=document.getElementById('familyType').value;if(!target)return alert('請先選擇信眾');if(links.some(x=>x.id===target))return alert('已經加入這位信眾');links.push({id:target,type});draw()};
- const originalSubmit=form.onsubmit;
- form.onsubmit=e=>{const oldIds=new Set(record?familyLinks(record._id).map(x=>x.id):[]);const before=new Set(db[name].map(x=>x._id));originalSubmit(e);const me=record?db[name].find(x=>x._id===record._id):db[name].find(x=>!before.has(x._id));if(!me)return;me._relations=links;for(const other of db[name]){if(other._id===me._id)continue;other._relations=(other._relations||[]).filter(x=>x.id!==me._id);const link=links.find(x=>x.id===other._id);if(link)other._relations.push({id:me._id,type:inverseType[link.type]||'其他'});}persist();if(current==='信眾管理')modulePage('信眾管理')};
+ // 將基本資料與家庭關聯合併成同一次持久化／雲端同步，避免先儲存舊關係再被覆蓋。
+ form.onsubmit=e=>{
+   e.preventDefault();
+   const formData=new FormData(form);
+   const fields=fieldMap[name];
+   const values={...(record||{}),_id:record?._id||newId()};
+   fields.forEach((key,index)=>{
+     values[key]=key==='宮廟職位'
+       ? [...formData.getAll('roleChoice'),...String(formData.get('roleOther')||'').split(/[、,，]/).map(v=>v.trim()).filter(Boolean)].join('、')
+       : String(formData.get('f'+index)||'').trim();
+   });
+   if(!values['姓名']){alert('請填寫信眾姓名');return;}
+   const ref=db[name].filter(p=>String(p._id)!==String(values._id)&&p['姓名']===values['介紹人']);
+   // Keep an existing valid referrer ID when the displayed name has not changed.
+    // Never guess between duplicate names; surface the ambiguity to the editor.
+    const textRef=String(values['介紹人']||'').trim();
+    const previousRef=String(record?._介紹人ID||'');
+    const previousLinked=db[name].find(p=>String(p._id)===previousRef);
+    if(!textRef){values._介紹人ID='';}
+    else if(previousLinked&&String(previousLinked['姓名']||'').trim()===textRef){values._介紹人ID=previousRef;}
+    else if(ref.length===1){values._介紹人ID=ref[0]._id;}
+    else if(ref.length>1){alert('介紹人姓名有重複，請先核對信眾，避免綁錯人。此次資料未儲存。');return;}
+    else {values._介紹人ID='';}
+   const unique=new Map();
+   links.forEach(link=>{
+     const other=db[name].find(p=>String(p._id)===String(link.id));
+     if(other&&String(other._id)!==String(values._id))unique.set(String(other._id),{id:other._id,type:link.type});
+   });
+   values._relations=[...unique.values()];
+   const index=db[name].findIndex(p=>String(p._id)===String(values._id));
+   if(index>=0)db[name][index]=values;else db[name].unshift(values);
+   db[name].forEach(other=>{
+     if(String(other._id)===String(values._id))return;
+     other._relations=(Array.isArray(other._relations)?other._relations:[])
+       .filter(link=>String(link.id)!==String(values._id));
+     const related=values._relations.find(link=>String(link.id)===String(other._id));
+     if(related)other._relations.push({id:values._id,type:inverseType[related.type]||'其他'});
+   });
+   // Single persist call: cloud adapter takes a snapshot containing both updated people.
+   if(!persist())return;
+   document.getElementById('editOverlay')?.remove();
+   if(typeof window.sanxunProfile==='function')window.sanxunProfile(values._id);
+   else modulePage(name);
+ };
 }
 deleteRecord = function(name,id){if(name!=='信眾管理')return oldDeleteRecord(name,id);if(!confirm('確定刪除此信眾？其家庭關聯也會解除，但其他信眾資料會保留。'))return;db[name]=db[name].filter(x=>x._id!==id);db[name].forEach(x=>x._relations=(x._relations||[]).filter(y=>y.id!==id));persist();modulePage(name)}
 </script>
@@ -1118,11 +1162,41 @@ html,body{max-width:100%;overflow-x:hidden}
    document.querySelector('#content .sx-referrer-panel')?.remove();
    const parent=db['信眾管理'].find(p=>String(p._id)===String(person._介紹人ID||''))||null;
    const intro=person['介紹人']||parent?.['姓名']||'尚未設定';
-   const referred=db['信眾管理'].filter(p=>String(p._id)!==String(id)&&(String(p._介紹人ID||'')===String(id)||(!p._介紹人ID&&p['介紹人']===person['姓名'])));
+   // Normalize names for legacy text-only referrals; never override a valid ID link.
+   const tidy=value=>String(value??'').normalize('NFKC').replace(/\s+/g,'').trim();
+   const people=db['信眾管理']||[];
+   const sameNamePeople=people.filter(p=>tidy(p['姓名'])&&tidy(p['姓名'])===tidy(person['姓名']));
+   const referred=people.filter(p=>{
+     if(String(p._id)===String(id))return false;
+     const rid=String(p._介紹人ID||'').trim();
+     if(rid===String(id))return true;
+     // An ID that belongs to another existing person wins over text matching.
+     if(rid&&people.some(x=>String(x._id)===rid))return false;
+     // Fall back only when the referrer name uniquely identifies this person.
+     return sameNamePeople.length===1&&tidy(p['介紹人'])===tidy(person['姓名']);
+   });
    const box=document.createElement('section');box.className='sx-referrer-panel';
    const title=document.createElement('h3');title.textContent='介紹人與推薦關係';box.appendChild(title);
    const line=document.createElement('p');line.textContent='介紹人：'+intro;box.appendChild(line);
    const count=document.createElement('p');count.textContent='由此信眾介紹：'+referred.length+' 人';box.appendChild(count);
+   if(referred.length){
+     const list=document.createElement('div');list.className='sx-referrer-list';
+     referred.forEach(p=>{
+       const button=document.createElement('button');button.type='button';
+       button.textContent=p['姓名']||'未命名信眾';
+       button.title='查看這位被介紹信眾的資料';
+       button.onclick=()=>window.sanxunProfile(p._id);
+       list.appendChild(button);
+     });
+     box.appendChild(list);
+   }
+   // Diagnostic hints for conflicting, stale, or ambiguous legacy links.
+   const possible=people.filter(p=>String(p._id)!==String(id)&&tidy(p['介紹人'])===tidy(person['姓名'])&&!referred.includes(p));
+   if(possible.length){
+     const note=document.createElement('p');note.style.cssText='font-size:12px;color:#a16d12;margin:9px 0 0';
+     note.textContent='另有 '+possible.length+' 筆填寫相同介紹人姓名，但因 ID 衝突或重名尚未確認：'+possible.map(p=>p['姓名']||'未命名').join('、')+'。請逐筆核對介紹人，避免誤綁。';
+     box.appendChild(note);
+   }
    if(parent){const button=document.createElement('button');button.textContent='查看介紹人';button.onclick=()=>window.sanxunProfile(parent._id);box.appendChild(button)}
    heading.after(box);
  };
@@ -1515,16 +1589,12 @@ window.sxPersonLinkVersion='2026-11-06-v5';
          const b=document.createElement('button');b.type='button';b.className='secondary tiny';b.dataset.sxRoster='1';b.textContent='報名名冊';b.onclick=()=>originalShowActivity(r._id);ops.prepend(b);
        }
      }
-   const q=key(document.getElementById('filter')?.value).trim();
-   if(q){
-     const who=window.sxActivityMatchedAttendees(r,q);
-     if(who.length){
-       const note=document.createElement('div');note.className='sx-attendee-search-hit';
-       note.textContent='符合參加者：'+who.map(x=>x.name||x.phone).join('、');
-       first.appendChild(note);
+     const term=key(document.getElementById('filter')?.value).trim();
+     if(term&&typeof window.sxActivityMatchedAttendees==='function'){
+       const hits=window.sxActivityMatchedAttendees(r,term);
+       if(hits.length){const label=document.createElement('div');label.className='sx-attendee-search-hit';label.textContent='符合參加者：'+hits.map(x=>x.name||x.phone).join('、');first.appendChild(label)}
      }
-   }
-  });
+   });
    // 不再於表格下方另外複製一份問事預約清單，以免同一人同一筆出現兩次。
    document.getElementById('sx-booking-links')?.remove();
    const host=document.querySelector('#content .datawrap');
@@ -1741,4 +1811,55 @@ window.sxPersonLinkVersion='2026-11-06-v5';
   }
 })();
 </script>
-<style id="sx-attendee-search-style">.sx-attendee-search-hit{margin-top:5px;padding:4px 8px;border-radius:6px;background:#eaf7f3;color:#167165;font-size:12px;line-height:1.5;overflow-wrap:anywhere}</style></body></html>
+<style id="sx-attendee-search-style">.sx-attendee-search-hit{margin-top:5px;padding:4px 8px;border-radius:6px;background:#eaf7f3;color:#167165;font-size:12px;line-height:1.5;overflow-wrap:anywhere}</style><style id="sx-integrity-audit-20261118">
+.sx-integrity-wrap{margin:14px 0;padding:14px 18px;border:1px solid #dce9e6;border-radius:12px;background:#fff}
+.sx-integrity-wrap summary{cursor:pointer;font-weight:700;color:#19575d}
+.sx-integrity-wrap .sx-integrity-note{font-size:12px;color:#627b83;margin:8px 0}
+.sx-integrity-wrap li{padding:3px 0;font-size:13px;overflow-wrap:anywhere}
+</style>
+<script id="sx-integrity-audit-20261118">
+(function(){
+ 'use strict';
+ const clean=v=>String(v??'').normalize('NFKC').replace(/\s+/g,'').trim();
+ const members=()=>Array.isArray(db?.['信眾管理'])?db['信眾管理']:[];
+ function inspect(){
+  const people=members();const issues=[];
+  const ids=new Set(people.map(p=>String(p._id)));
+  const byName=new Map();
+  for(const p of people){const n=clean(p['姓名']);if(!n)continue;const a=byName.get(n)||[];a.push(p);byName.set(n,a)}
+  for(const p of people){
+   const rel=Array.isArray(p._relations)?p._relations:[];
+   const seen=new Set();
+   for(const r of rel){
+    const target=String(r.id||'');
+    if(!ids.has(target))issues.push(`${p['姓名']||p._id}：家庭關係指向不存在的信眾 ID`);
+    if(target===String(p._id))issues.push(`${p['姓名']||p._id}：家庭關係誤綁自己`);
+    if(seen.has(target))issues.push(`${p['姓名']||p._id}：重複的家庭關係`);
+    seen.add(target);
+    const other=people.find(x=>String(x._id)===target);
+    if(other&&!((other._relations||[]).some(x=>String(x.id)===String(p._id))))issues.push(`${p['姓名']||p._id}：與 ${other['姓名']||target} 的家庭關係缺少反向紀錄`);
+   }
+   const ref=String(p._介紹人ID||'').trim();const name=clean(p['介紹人']);
+   if(ref&&!ids.has(ref))issues.push(`${p['姓名']||p._id}：介紹人 ID 已失效`);
+   else if(ref&&name){const person=people.find(x=>String(x._id)===ref);if(person&&clean(person['姓名'])!==name)issues.push(`${p['姓名']||p._id}：介紹人 ID 與填寫姓名不一致`)}
+   else if(!ref&&name&&(byName.get(name)||[]).length!==1)issues.push(`${p['姓名']||p._id}：介紹人 ${p['介紹人']} 尚未建立唯一信眾關聯`);
+  }
+  return [...new Set(issues)];
+ }
+ function render(){
+  if(typeof current==='undefined'||current!=='信眾管理')return;
+  const host=document.querySelector('#content .datawrap');if(!host||host.querySelector('.sx-integrity-wrap'))return;
+  const box=document.createElement('details');box.className='sx-integrity-wrap';
+  const head=document.createElement('summary');head.textContent='資料關聯健檢（唯讀，不修改資料）';box.append(head);
+  const note=document.createElement('p');note.className='sx-integrity-note';note.textContent='檢查家庭關係、介紹人 ID、重名及反向關係。僅檢查目前已載入的信眾資料，並非 Railway 資料庫完整性證明。';box.append(note);
+  const button=document.createElement('button');button.type='button';button.className='secondary tiny';button.textContent='重新檢查';box.append(button);
+  const result=document.createElement('div');box.append(result);
+  const run=()=>{const items=inspect();result.replaceChildren();const info=document.createElement('p');info.textContent=items.length?`發現 ${items.length} 項待核對：`:'目前已載入資料未發現上述關聯異常。';result.append(info);if(items.length){const ul=document.createElement('ul');items.slice(0,100).forEach(t=>{const li=document.createElement('li');li.textContent=t;ul.append(li)});result.append(ul);if(items.length>100){const p=document.createElement('p');p.textContent='其餘異常未顯示，請先核對前 100 筆。';result.append(p)}}};
+  button.onclick=run;box.addEventListener('toggle',()=>{if(box.open)run()});host.prepend(box);
+ }
+ const oldPage=modulePage;
+ modulePage=function(name){const ret=oldPage.apply(this,arguments);if(name==='信眾管理')render();return ret};
+ if(typeof current!=='undefined'&&current==='信眾管理')render();
+ window.sxInspectRelationships=inspect;
+})();
+</script></body></html>
