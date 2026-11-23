@@ -155,7 +155,7 @@ if(name==='財務管理'){
 document.getElementById('recordForm').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);const record={...(r||{}),_id:r?._id||newId()};fields.forEach((k,i)=>record[k]=k==='宮廟職位'?[...f.getAll('roleChoice'),...String(f.get('roleOther')||'').split(/[、,，]/).map(x=>x.trim()).filter(Boolean)].join('、'):String(f.get('f'+i)||'').trim());if(name==='財務管理'){const candidate=(db['信眾管理']||[]).filter(p=>String(p['姓名']||'').trim()===String(record['信眾']||'').trim());record.personId=candidate.length===1?candidate[0]._id:'';}if(name==='信眾管理'){const ref=db['信眾管理'].filter(p=>p._id!==record._id&&p['姓名']===record['介紹人']);record._介紹人ID=ref.length===1?ref[0]._id:'';}if(r){const idx=db[name].findIndex(x=>x._id===r._id);db[name][idx]=record}else db[name].unshift(record);persist();document.getElementById('editOverlay').remove();modulePage(name)}}
 function deleteRecord(name,id){if(!confirm('確定要刪除這筆示範資料嗎？'))return;db[name]=db[name].filter(x=>x._id!==id);persist();modulePage(name)}
 function exportCsv(name){const fields=fieldMap[name];const csv='\ufeff'+[fields,...db[name].map(r=>fields.map(k=>r[k]||''))].map(row=>row.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download=name+'-示範資料.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
-function home(){const follower=db['信眾管理'].length;const donations=db['功德箱管理'].reduce((a,r)=>a+money(r['金額']),0);const rituals=db['儀式管理'].length;const activities=db['活動管理'].length;const birthdays=db['生日提醒'].length;const upcoming=db['活動管理'].slice(0,3);const tasks=db['宮務行政'].slice(0,4);document.getElementById('content').innerHTML=`<div class="hero"><div><div class="eyebrow">— 哪吒元帥 —</div><h1>彰化三巡府</h1><p>護佑眾生・廣結善緣</p><p style="font-size:12px;letter-spacing:1px">四海平安　｜　三巡護佑　｜　風調雨順</p></div><div class="motto">三巡護佑　四海平安</div></div><section class="stats">${[['♟','信眾總數',follower,'信眾管理'],['♥','功德捐款',fmt(donations),'功德箱管理'],['❀','儀式登記',rituals,'儀式管理'],['▦','活動紀錄',activities,'活動管理'],['♙','生日提醒',birthdays,'生日提醒']].map(([i,t,n,link])=>`<div class="stat" onclick="go('${link}')"><span class="ico">${i}</span><div class="label">${t}</div><div class="num">${esc(n)}</div><div class="up">查看紀錄 ↗</div></div>`).join('')}</section><div class="panels"><section class="panel"><h3>▦　近期活動 <button class="secondary tiny" style="float:right" onclick="go('活動管理')">查看全部</button></h3>${upcoming.map(r=>`<div class="activity"><div class="date">${esc(r['活動日期']||'待定')}</div><div><div class="name">${esc(r['活動名稱'])}</div><div class="meta">${esc(r['活動時間']||'活動時間待定')}</div></div><span class="tag">${esc(r['狀態']||'已建立')}</span></div>`).join('')||'<p class="muted">尚無活動</p>'}</section><section class="panel"><h3>▤　宮務待辦 <button class="secondary tiny" style="float:right" onclick="go('宮務行政')">查看全部</button></h3>${tasks.map(r=>`<div class="todo"><span class="dot"></span>${esc(r['工作事項'])}<time>${esc(r['期限']||'—')}</time></div>`).join('')||'<p class="muted">尚無待辦事項</p>'}<h3 style="margin-top:24px">♧　關懷提醒</h3><div class="reminder">目前共有 ${db['關懷追蹤'].length} 筆關懷追蹤紀錄</div></section><section class="panel"><h3>▥　財務概覽</h3><div class="chartcaption">示範資料統計</div>${[['功德箱捐款',fmt(donations)],['財務收入',fmt(db['財務管理'].filter(r=>r['收支類型']==='收入').reduce((a,r)=>a+money(r['金額']),0))],['財務支出',fmt(db['財務管理'].filter(r=>r['收支類型']==='支出').reduce((a,r)=>a+money(r['金額']),0))]].map(([k,v])=>`<div class="legend"><i></i>${k}<b>${v}</b></div>`).join('')}<button class="secondary" onclick="go('財務管理')">查看財務明細 →</button></section></div><div class="notice">首頁統計依目前載入資料計算。請至「宮務行政 → 系統設定」確認雲端連線及備份狀態。</div>`}
+function home(){const follower=db['信眾管理'].length;const donations=db['功德箱管理'].reduce((a,r)=>a+money(r['金額']),0);const rituals=db['儀式管理'].length;const activities=db['活動管理'].length;const birthdays=db['生日提醒'].length;const upcoming=db['活動管理'].slice(0,3);const tasks=db['宮務行政'].slice(0,4);document.getElementById('content').innerHTML=`<div class="hero"><div><div class="eyebrow">— 哪吒元帥 —</div><h1>彰化三巡府</h1><p>護佑眾生・廣結善緣</p><p style="font-size:12px;letter-spacing:1px">四海平安　｜　三巡護佑　｜　風調雨順</p></div><div class="motto">三巡護佑　四海平安</div></div><section class="stats">${[['♟','信眾總數',follower,'信眾管理'],['▥','財務管理',fmt(db['財務管理'].filter(r=>r['收支類型']==='收入').reduce((a,r)=>a+money(r['金額']),0)),'財務管理'],['❀','儀式登記',rituals,'儀式管理'],['▦','活動紀錄',activities,'活動管理'],['♙','生日提醒',birthdays,'生日提醒']].map(([i,t,n,link])=>`<div class="stat" onclick="go('${link}')"><span class="ico">${i}</span><div class="label">${t}</div><div class="num">${esc(n)}</div><div class="up">查看紀錄 ↗</div></div>`).join('')}</section><div class="panels"><section class="panel"><h3>▦　近期活動 <button class="secondary tiny" style="float:right" onclick="go('活動管理')">查看全部</button></h3>${upcoming.map(r=>`<div class="activity"><div class="date">${esc(r['活動日期']||'待定')}</div><div><div class="name">${esc(r['活動名稱'])}</div><div class="meta">${esc(r['活動時間']||'活動時間待定')}</div></div><span class="tag">${esc(r['狀態']||'已建立')}</span></div>`).join('')||'<p class="muted">尚無活動</p>'}</section><section class="panel"><h3>▤　宮務待辦 <button class="secondary tiny" style="float:right" onclick="go('宮務行政')">查看全部</button></h3>${tasks.map(r=>`<div class="todo"><span class="dot"></span>${esc(r['工作事項'])}<time>${esc(r['期限']||'—')}</time></div>`).join('')||'<p class="muted">尚無待辦事項</p>'}<h3 style="margin-top:24px">♧　關懷提醒</h3><div class="reminder">目前共有 ${db['關懷追蹤'].length} 筆關懷追蹤紀錄</div></section><section class="panel"><h3>▥　財務概覽</h3><div class="chartcaption">示範資料統計</div>${[['功德箱捐款',fmt(donations)],['財務收入',fmt(db['財務管理'].filter(r=>r['收支類型']==='收入').reduce((a,r)=>a+money(r['金額']),0))],['財務支出',fmt(db['財務管理'].filter(r=>r['收支類型']==='支出').reduce((a,r)=>a+money(r['金額']),0))]].map(([k,v])=>`<div class="legend"><i></i>${k}<b>${v}</b></div>`).join('')}<button class="secondary" onclick="go('財務管理')">查看財務明細 →</button></section></div><div class="notice">首頁統計依目前載入資料計算。請至「宮務行政 → 系統設定」確認雲端連線及備份狀態。</div>`}
 function filterRows(){renderRows(current,document.getElementById('filter')?.value||'')}
 window.addEventListener('keydown',e=>{if(e.key==='Escape')document.getElementById('editOverlay')?.remove()});
 go('首頁總覽');
@@ -1653,4 +1653,97 @@ window.sxPersonLinkVersion='2026-11-06-v5';
   #sx-people-directory .sx-person-row{grid-template-columns:minmax(88px,1.2fr) minmax(95px,1fr) minmax(70px,.7fr) minmax(80px,.8fr) minmax(205px,auto)!important;column-gap:10px!important;padding-left:10px!important;padding-right:10px!important}
 }
 </style>
+<script id="sx-real-history-v11">
+/* v11: actual navigation entries, not merely hash replaceState. */
+(function(){
+'use strict';
+const KEY='sanxun-last-route-v3';
+const clean=v=>String(v??'').trim();
+const currentPath=()=>location.pathname+location.search;
+const hashFor=r=>r.type==='profile'?'#sxprofile='+encodeURIComponent(r.id):'#sx='+encodeURIComponent(r.name);
+const eq=(a,b)=>!!a&&!!b&&a.type===b.type&&(a.type==='module'?a.name===b.name:a.id===b.id&&a.tab===b.tab);
+function fromHash(){
+ try{
+  if(location.hash.startsWith('#sxprofile='))return {type:'profile',id:decodeURIComponent(location.hash.substring(11)),tab:'全部歷史'};
+  if(location.hash.startsWith('#sx='))return {type:'module',name:decodeURIComponent(location.hash.substring(4))};
+ }catch(e){}return null;
+}
+function fromDisplay(){
+ const saved=fromHash();
+ if(document.querySelector('#content .sx-person-basics') && saved?.type==='profile')return saved;
+ return {type:'module',name:clean(current)||'首頁總覽'};
+}
+function remember(r){
+ try{const str=JSON.stringify(r);sessionStorage.setItem(KEY,str);localStorage.setItem(KEY,str)}catch(e){}
+}
+function updateState(r){
+ const state={...(history.state||{}),sxRouteV11:r};
+ history.replaceState(state,'',currentPath()+hashFor(r));remember(r);
+}
+let suppress=false;
+let initialized=false;
+// The previous version may already have restored the view after cloud sync.
+function setup(){
+ if(initialized)return;
+ initialized=true;
+ const r=fromHash()||fromDisplay();
+ updateState(r);
+}
+const goBefore=go;
+go=function(name){
+ if(suppress)return goBefore.apply(this,arguments);
+ const before=fromDisplay(), oldUrl=currentPath()+hashFor(before);
+ const outcome=goBefore.apply(this,arguments);
+ if(clean(current)!==clean(name))return outcome;
+ const after={type:'module',name:clean(name)};
+ if(!initialized){setup();return outcome}
+ if(!eq(before,after)){
+   // The v9 navigation already replaceState'd the URL. Restore the actual previous entry first.
+   history.replaceState({...history.state,sxRouteV11:before},'',oldUrl);
+   history.pushState({...history.state,sxRouteV11:after},'',currentPath()+hashFor(after));
+ }
+ remember(after);return outcome;
+};
+window.go=go;
+const profileBefore=window.sanxunProfile;
+if(typeof profileBefore==='function')window.sanxunProfile=function(id,tab){
+ if(suppress)return profileBefore.apply(this,arguments);
+ const before=fromDisplay(), oldUrl=currentPath()+hashFor(before);
+ const outcome=profileBefore.apply(this,arguments);
+ if(!document.querySelector('#content .sx-person-basics'))return outcome;
+ const after={type:'profile',id:clean(id),tab:tab||'全部歷史'};
+ if(!initialized){setup();return outcome}
+ if(!eq(before,after)){
+   history.replaceState({...history.state,sxRouteV11:before},'',oldUrl);
+   history.pushState({...history.state,sxRouteV11:after},'',currentPath()+hashFor(after));
+ }
+ remember(after);return outcome;
+};
+function back(){
+ if(history.state?.sxRouteV11&&history.length>1){history.back();return}
+ go('信眾管理');
+}
+window.sxNavigateBack=back;
+// Direct in-page back control on the individual devotee profile.
+function addBack(){
+ const btn=[...document.querySelectorAll("#content .moduleHead button")].find(b=>b.textContent.includes("返回信眾管理")||b.textContent.includes("上一頁"));
+ if(btn){btn.textContent='← 上一頁';btn.onclick=back;btn.removeAttribute('onclick')}
+}
+const observer=new MutationObserver(()=>{if(document.querySelector('#content .sx-person-basics'))addBack()});
+const host=document.getElementById('content');if(host)observer.observe(host,{childList:true,subtree:false});
+window.addEventListener('popstate',function(e){
+ const route=e.state?.sxRouteV11||fromHash();if(!route)return;
+ suppress=true;
+ try{
+  if(route.type==='profile' && typeof window.sanxunProfile==='function'){
+   window.sanxunProfile(route.id,route.tab||'全部歷史');addBack();
+  }else if(route.type==='module')go(route.name);
+  // old helpers use replaceState, synchronize only the current navigation entry.
+  updateState(route);
+ }catch(err){console.warn('上一頁恢復失敗',err)}finally{suppress=false}
+});
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',setup,{once:true});else setup();
+window.sxNavigationHistoryVersion='v11';
+})();
+</script>
 </body></html>
