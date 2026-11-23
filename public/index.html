@@ -1554,8 +1554,9 @@ window.sxPersonLinkVersion='2026-11-06-v5';
  const text=v=>String(v??'').trim();
  const allowed=()=>typeof modules!=='undefined'?modules.map(x=>x[0]):[];
  const pathname=()=>location.pathname+location.search;
- function parse(v){try{const x=JSON.parse(v);return x&&['module','profile'].includes(x.type)?x:null}catch{return null}}
+ function parse(v){try{const x=JSON.parse(v);return x&&['module','profile','activity'].includes(x.type)?x:null}catch{return null}}
  function routeFromHash(){try{const hash=location.hash;
+    if(hash.startsWith('#sxactivity=')){const id=decodeURIComponent(hash.slice(12));return id?{type:'activity',id}:null}
     if(hash.startsWith('#sxprofile=')){const id=decodeURIComponent(hash.slice(11));return id?{type:'profile',id,tab:'全部歷史'}:null}
     if(hash.startsWith('#sx=')){const name=decodeURIComponent(hash.slice(4));return name?{type:'module',name}:null}
   }catch(e){}return null}
@@ -1564,7 +1565,7 @@ window.sxPersonLinkVersion='2026-11-06-v5';
  const requested=stored();let booting=!!requested;let restored=false;let tries=0;
  function save(route){if(!route)return;try{
    const value=JSON.stringify(route);sessionStorage.setItem(ROUTE_KEY,value);localStorage.setItem(ROUTE_KEY,value);
-   const hash=route.type==='profile'?'#sxprofile='+encodeURIComponent(route.id):'#sx='+encodeURIComponent(route.name);
+   const hash=route.type==='profile'?'#sxprofile='+encodeURIComponent(route.id):route.type==='activity'?'#sxactivity='+encodeURIComponent(route.id):'#sx='+encodeURIComponent(route.name);
    if(location.hash!==hash)history.replaceState(history.state,'',pathname()+hash);
  }catch(e){console.warn('無法儲存目前頁面',e)}}
  const previousGo=go;
@@ -1609,7 +1610,10 @@ window.sxPersonLinkVersion='2026-11-06-v5';
    if(restored||!requested)return;
    const main=document.getElementById('content');if(!main)return;
    try{
-     if(requested.type==='profile'){
+     if(requested.type==='activity'){
+       if(typeof showActivity!=='function'||typeof activityById!=='function'||!activityById(requested.id))return;
+       showActivity(requested.id);restored=!!document.querySelector('#content .moduleHead');
+     }else if(requested.type==='profile'){
        if(!(db?.['信眾管理']||[]).some(p=>text(p._id)===text(requested.id)))return;
        if(typeof window.sanxunProfile!=='function')return;
        window.sanxunProfile(requested.id,requested.tab||'全部歷史');
@@ -1653,97 +1657,120 @@ window.sxPersonLinkVersion='2026-11-06-v5';
   #sx-people-directory .sx-person-row{grid-template-columns:minmax(88px,1.2fr) minmax(95px,1fr) minmax(70px,.7fr) minmax(80px,.8fr) minmax(205px,auto)!important;column-gap:10px!important;padding-left:10px!important;padding-right:10px!important}
 }
 </style>
-<script id="sx-real-history-v11">
-/* v11: actual navigation entries, not merely hash replaceState. */
+<script id="sx-real-history-v12">
+/* V12: consistent route history and refresh recovery across modules, profile, event roster. */
 (function(){
 'use strict';
 const KEY='sanxun-last-route-v3';
-const clean=v=>String(v??'').trim();
-const currentPath=()=>location.pathname+location.search;
-const hashFor=r=>r.type==='profile'?'#sxprofile='+encodeURIComponent(r.id):'#sx='+encodeURIComponent(r.name);
-const eq=(a,b)=>!!a&&!!b&&a.type===b.type&&(a.type==='module'?a.name===b.name:a.id===b.id&&a.tab===b.tab);
-function fromHash(){
- try{
-  if(location.hash.startsWith('#sxprofile='))return {type:'profile',id:decodeURIComponent(location.hash.substring(11)),tab:'全部歷史'};
-  if(location.hash.startsWith('#sx='))return {type:'module',name:decodeURIComponent(location.hash.substring(4))};
- }catch(e){}return null;
+const enc=encodeURIComponent, dec=decodeURIComponent;
+const base=()=>location.pathname+location.search;
+const valid=r=>r&&((r.type==='module'&&typeof r.name==='string')||(['profile','activity'].includes(r.type)&&typeof r.id==='string'));
+function parse(s){try{const r=JSON.parse(s);return valid(r)?r:null}catch(e){return null}}
+function fromHash(){try{
+ let h=location.hash;
+ if(h.startsWith('#sxactivity='))return {type:'activity',id:dec(h.slice(12))};
+ if(h.startsWith('#sxprofile='))return {type:'profile',id:dec(h.slice(11)),tab:'全部歷史'};
+ if(h.startsWith('#sx='))return {type:'module',name:dec(h.slice(4))};
+ }catch(e){}return null}
+const saved=()=>{try{return fromHash()||parse(sessionStorage.getItem(KEY))||parse(localStorage.getItem(KEY))}catch(e){return fromHash()}};
+const hash=r=>r.type==='profile'?'#sxprofile='+enc(r.id):r.type==='activity'?'#sxactivity='+enc(r.id):'#sx='+enc(r.name);
+const equal=(a,b)=>!!a&&!!b&&a.type===b.type&&(a.type==='module'?a.name===b.name:a.id===b.id&&(a.type!=='profile'||(a.tab||'全部歷史')===(b.tab||'全部歷史')));
+let target=saved();let currentRoute=target||{type:'module',name:'首頁總覽'};
+let restoring=true, replay=false, initialized=false, retries=0;
+function persist(r){if(!valid(r))return;try{const val=JSON.stringify(r);sessionStorage.setItem(KEY,val);localStorage.setItem(KEY,val)}catch(e){}}
+function update(r,method='replace'){
+ if(!valid(r))return;
+ currentRoute=r;persist(r);
+ const state={...(history.state||{}),sxRouteV12:r};
+ if(method==='push')history.pushState(state,'',base()+hash(r));
+ else history.replaceState(state,'',base()+hash(r));
 }
-function fromDisplay(){
- const saved=fromHash();
- if(document.querySelector('#content .sx-person-basics') && saved?.type==='profile')return saved;
- return {type:'module',name:clean(current)||'首頁總覽'};
+// Keep the old V9 helper from overwriting the requested page while bootstrapping.
+function entered(r){
+ if(replay)return;
+ if(restoring){return}
+ if(!valid(r)||equal(currentRoute,r))return;
+ // V9 may already have replaced the current URL; restore the previous entry before pushing.
+ history.replaceState({...history.state,sxRouteV12:currentRoute},'',base()+hash(currentRoute));
+ update(r,'push');
 }
-function remember(r){
- try{const str=JSON.stringify(r);sessionStorage.setItem(KEY,str);localStorage.setItem(KEY,str)}catch(e){}
-}
-function updateState(r){
- const state={...(history.state||{}),sxRouteV11:r};
- history.replaceState(state,'',currentPath()+hashFor(r));remember(r);
-}
-let suppress=false;
-let initialized=false;
-// The previous version may already have restored the view after cloud sync.
-function setup(){
- if(initialized)return;
- initialized=true;
- const r=fromHash()||fromDisplay();
- updateState(r);
-}
-const goBefore=go;
+const previousGo=go;
 go=function(name){
- if(suppress)return goBefore.apply(this,arguments);
- const before=fromDisplay(), oldUrl=currentPath()+hashFor(before);
- const outcome=goBefore.apply(this,arguments);
- if(clean(current)!==clean(name))return outcome;
- const after={type:'module',name:clean(name)};
- if(!initialized){setup();return outcome}
- if(!eq(before,after)){
-   // The v9 navigation already replaceState'd the URL. Restore the actual previous entry first.
-   history.replaceState({...history.state,sxRouteV11:before},'',oldUrl);
-   history.pushState({...history.state,sxRouteV11:after},'',currentPath()+hashFor(after));
- }
- remember(after);return outcome;
+ const result=previousGo.apply(this,arguments);
+ if(String(current)===String(name))entered({type:'module',name:String(name)});
+ return result;
+};window.go=go;
+const previousProfile=window.sanxunProfile;
+if(typeof previousProfile==='function')window.sanxunProfile=function(id,tab){
+ const result=previousProfile.apply(this,arguments);
+ if(document.querySelector('#content .sx-person-basics'))entered({type:'profile',id:String(id),tab:tab||'全部歷史'});
+ return result;
 };
-window.go=go;
-const profileBefore=window.sanxunProfile;
-if(typeof profileBefore==='function')window.sanxunProfile=function(id,tab){
- if(suppress)return profileBefore.apply(this,arguments);
- const before=fromDisplay(), oldUrl=currentPath()+hashFor(before);
- const outcome=profileBefore.apply(this,arguments);
- if(!document.querySelector('#content .sx-person-basics'))return outcome;
- const after={type:'profile',id:clean(id),tab:tab||'全部歷史'};
- if(!initialized){setup();return outcome}
- if(!eq(before,after)){
-   history.replaceState({...history.state,sxRouteV11:before},'',oldUrl);
-   history.pushState({...history.state,sxRouteV11:after},'',currentPath()+hashFor(after));
- }
- remember(after);return outcome;
-};
-function back(){
- if(history.state?.sxRouteV11&&history.length>1){history.back();return}
- go('信眾管理');
+if(typeof showActivity==='function'){
+ const previousActivity=showActivity;
+ showActivity=function(id,q){
+  const result=previousActivity.apply(this,arguments);
+  if(typeof activityById==='function'&&activityById(id))entered({type:'activity',id:String(id)});
+  return result;
+ };
+ window.showActivity=showActivity;
 }
-window.sxNavigateBack=back;
-// Direct in-page back control on the individual devotee profile.
-function addBack(){
- const btn=[...document.querySelectorAll("#content .moduleHead button")].find(b=>b.textContent.includes("返回信眾管理")||b.textContent.includes("上一頁"));
- if(btn){btn.textContent='← 上一頁';btn.onclick=back;btn.removeAttribute('onclick')}
-}
-const observer=new MutationObserver(()=>{if(document.querySelector('#content .sx-person-basics'))addBack()});
-const host=document.getElementById('content');if(host)observer.observe(host,{childList:true,subtree:false});
-window.addEventListener('popstate',function(e){
- const route=e.state?.sxRouteV11||fromHash();if(!route)return;
- suppress=true;
+function renderRoute(r){
+ if(!valid(r))return false;
  try{
-  if(route.type==='profile' && typeof window.sanxunProfile==='function'){
-   window.sanxunProfile(route.id,route.tab||'全部歷史');addBack();
-  }else if(route.type==='module')go(route.name);
-  // old helpers use replaceState, synchronize only the current navigation entry.
-  updateState(route);
- }catch(err){console.warn('上一頁恢復失敗',err)}finally{suppress=false}
+  if(r.type==='module'){
+   const permitted=typeof modules!=='undefined'&&modules.some(x=>x[0]===r.name);
+   if(!permitted)return false;
+   go(r.name);
+   return String(current)===String(r.name)&&!!document.getElementById('content')?.children.length;
+  }
+  if(r.type==='profile'){
+   if(!(db?.['信眾管理']||[]).some(p=>String(p._id)===String(r.id)))return false;
+   if(typeof window.sanxunProfile!=='function')return false;
+   window.sanxunProfile(r.id,r.tab||'全部歷史');
+   return !!document.querySelector('#content .sx-person-basics');
+  }
+  if(r.type==='activity'){
+   if(typeof activityById!=='function'||!activityById(r.id)||typeof showActivity!=='function')return false;
+   showActivity(r.id);
+   return !!document.querySelector('#content .moduleHead');
+  }
+ }catch(e){console.warn('恢復原頁面失敗',e)}
+ return false;
+}
+function finish(r){restoring=false;initialized=true;update(r,'replace')}
+function tryRestore(){
+ if(!restoring)return;
+ const main=document.getElementById('content');if(!main)return;
+ if(!target){finish({type:'module',name:String(current||'首頁總覽')});return}
+ replay=true;
+ let ok=false;
+ try{ok=renderRoute(target)}finally{replay=false}
+ if(ok){finish(target);return}
+ if(++retries>=80){
+  // Never replace the intended route with the homepage on transient missing cloud data.
+  restoring=false;initialized=true;
+  console.warn('尚未能恢復內頁，保留原本網址及紀錄以便重試');
+ }
+}
+const timer=setInterval(()=>{tryRestore();if(!restoring)clearInterval(timer)},250);
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',tryRestore,{once:true});else queueMicrotask(tryRestore);
+window.addEventListener('pageshow',tryRestore);
+window.addEventListener('popstate',e=>{
+ const route=e.state?.sxRouteV12||fromHash();if(!route)return;
+ restoring=false;replay=true;
+ try{if(renderRoute(route))update(route,'replace')}finally{replay=false}
 });
-if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',setup,{once:true});else setup();
-window.sxNavigationHistoryVersion='v11';
+window.sxNavigateBack=function(){if(history.length>1){history.back()}else if(currentRoute.type==='activity')go('活動管理');else go('信眾管理')};
+// Keep the in-page profile back button mapped to the actual browser history.
+const host=document.getElementById('content');
+function bindBack(){
+ if(!document.querySelector('#content .sx-person-basics'))return;
+ const btn=[...document.querySelectorAll('#content .moduleHead button')].find(b=>/上一頁|返回信眾管理/.test(b.textContent));
+ if(btn){btn.textContent='← 上一頁';btn.onclick=()=>window.sxNavigateBack();btn.removeAttribute('onclick')}
+}
+if(host)new MutationObserver(bindBack).observe(host,{childList:true,subtree:false});
+window.sxNavigationHistoryVersion='v12';
 })();
 </script>
 </body></html>
