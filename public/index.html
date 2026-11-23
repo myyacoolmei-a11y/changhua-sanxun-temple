@@ -1550,35 +1550,7 @@ window.sxPersonLinkVersion='2026-11-06-v5';
 <script id="sx-profile-directory-route-fix-20261106">
 (function(){
  'use strict';
- const ROUTE_KEY='sanxun-last-route-v3', OLD_KEY='sanxun-last-route-v2';
  const text=v=>String(v??'').trim();
- const allowed=()=>typeof modules!=='undefined'?modules.map(x=>x[0]):[];
- const pathname=()=>location.pathname+location.search;
- function parse(v){try{const x=JSON.parse(v);return x&&['module','profile','activity'].includes(x.type)?x:null}catch{return null}}
- function routeFromHash(){try{const hash=location.hash;
-    if(hash.startsWith('#sxactivity=')){const id=decodeURIComponent(hash.slice(12));return id?{type:'activity',id}:null}
-    if(hash.startsWith('#sxprofile=')){const id=decodeURIComponent(hash.slice(11));return id?{type:'profile',id,tab:'全部歷史'}:null}
-    if(hash.startsWith('#sx=')){const name=decodeURIComponent(hash.slice(4));return name?{type:'module',name}:null}
-  }catch(e){}return null}
- function stored(){try{return routeFromHash()||parse(sessionStorage.getItem(ROUTE_KEY))||parse(localStorage.getItem(ROUTE_KEY))||parse(sessionStorage.getItem(OLD_KEY))}catch{return routeFromHash()}}
- // Capture the last intentional navigation before initialization can reset the view to the homepage.
- const requested=stored();let booting=!!requested;let restored=false;let tries=0;
- function save(route){if(!route)return;try{
-   const value=JSON.stringify(route);sessionStorage.setItem(ROUTE_KEY,value);localStorage.setItem(ROUTE_KEY,value);
-   const hash=route.type==='profile'?'#sxprofile='+encodeURIComponent(route.id):route.type==='activity'?'#sxactivity='+encodeURIComponent(route.id):'#sx='+encodeURIComponent(route.name);
-   if(location.hash!==hash)history.replaceState(history.state,'',pathname()+hash);
- }catch(e){console.warn('無法儲存目前頁面',e)}}
- const previousGo=go;
- go=function(name){
-   const before=current;
-   const result=previousGo.apply(this,arguments);
-   if(text(current)===text(name)&&allowed().includes(name)){
-     // Ignore startup's automatic go('首頁總覽') until prior position is restored.
-     if(!(booting&&name==='首頁總覽'))save({type:'module',name});
-   }
-   return result;
- };
- window.go=go;
  const previousProfile=window.sanxunProfile;
  function basics(id){
    const person=(db?.['信眾管理']||[]).find(p=>text(p._id)===text(id));if(!person)return;
@@ -1596,46 +1568,10 @@ window.sxPersonLinkVersion='2026-11-06-v5';
  }
  if(typeof previousProfile==='function')window.sanxunProfile=function(id,tab){
    const res=previousProfile.apply(this,arguments);
-   if((db?.['信眾管理']||[]).some(p=>text(p._id)===text(id))){basics(id);save({type:'profile',id:text(id),tab:tab||'全部歷史'})}
+   if((db?.['信眾管理']||[]).some(p=>text(p._id)===text(id))){basics(id)}
    return res;
  };
- // Remember explicitly clicked menu entries even if later cloud/auth scripts rerender the page.
- document.addEventListener('click',event=>{
-   const b=event.target.closest?.('#nav .navitem');if(!b)return;
-   const name=text(b.textContent).replace(/^[^\p{L}\p{N}]+/u,'').trim();
-   const match=allowed().find(n=>name===n||name.endsWith(n));
-   if(match){booting=false;save({type:'module',name:match})}
- },true);
- function attempt(){
-   if(restored||!requested)return;
-   const main=document.getElementById('content');if(!main)return;
-   try{
-     if(requested.type==='activity'){
-       if(typeof showActivity!=='function'||typeof activityById!=='function'||!activityById(requested.id))return;
-       showActivity(requested.id);restored=!!document.querySelector('#content .moduleHead');
-     }else if(requested.type==='profile'){
-       if(!(db?.['信眾管理']||[]).some(p=>text(p._id)===text(requested.id)))return;
-       if(typeof window.sanxunProfile!=='function')return;
-       window.sanxunProfile(requested.id,requested.tab||'全部歷史');
-       restored=!!document.querySelector('#content .sx-person-basics');
-     }else if(allowed().includes(requested.name)){
-       go(requested.name);restored=text(current)===text(requested.name);
-     }else{restored=true}
-     if(restored){booting=false;return}
-   }catch(e){console.warn('原頁面恢復尚未完成',e)}
- }
- // Auth and cloud hydration may happen after DOMContentLoaded; retry instead of accepting homepage.
- const interval=setInterval(()=>{
-   if(!requested){booting=false;clearInterval(interval);return}
-   attempt();if(restored||++tries>=45){booting=false;clearInterval(interval)}
- },250);
- if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',attempt,{once:true});else queueMicrotask(attempt);
- window.addEventListener('pageshow',attempt);
- window.addEventListener('pagehide',()=>{
-   if(booting&&requested)return;
-   const route=stored();if(route)save(route);
- });
- window.sxRestoreNavigationVersion='2026-11-06-v9';
+ window.sxProfileBasicsVersion='v13';
 })();
 </script>
 <style id="sx-people-directory-polished-20261106">
@@ -1747,13 +1683,9 @@ function tryRestore(){
  let ok=false;
  try{ok=renderRoute(target)}finally{replay=false}
  if(ok){finish(target);return}
- if(++retries>=80){
-  // Never replace the intended route with the homepage on transient missing cloud data.
-  restoring=false;initialized=true;
-  console.warn('尚未能恢復內頁，保留原本網址及紀錄以便重試');
- }
+ if(++retries===80)console.warn('目前尚無法恢復內頁，等待雲端信眾資料同步後重試');
 }
-const timer=setInterval(()=>{tryRestore();if(!restoring)clearInterval(timer)},250);
+const timer=setInterval(()=>{tryRestore();if(!restoring)clearInterval(timer)},400);
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',tryRestore,{once:true});else queueMicrotask(tryRestore);
 window.addEventListener('pageshow',tryRestore);
 window.addEventListener('popstate',e=>{
@@ -1770,7 +1702,26 @@ function bindBack(){
  if(btn){btn.textContent='← 上一頁';btn.onclick=()=>window.sxNavigateBack();btn.removeAttribute('onclick')}
 }
 if(host)new MutationObserver(bindBack).observe(host,{childList:true,subtree:false});
-window.sxNavigationHistoryVersion='v12';
+// On cloud hydration, the app can repaint the dashboard over a profile.
+// Re-open the selected profile only after its record exists; never persist that temporary dashboard.
+let repairTimer=null, repairs=0;
+function repairAfterSync(){
+ if(replay||restoring)return;
+ if(currentRoute?.type!=='profile'&&currentRoute?.type!=='activity')return;
+ const main=document.getElementById('content');if(!main)return;
+ if(currentRoute.type==='profile'&&main.querySelector('.sx-person-basics'))return;
+ if(currentRoute.type==='activity'&&main.querySelector('.sx-activity-roster, .sx-roster-panel, [data-sx-activity-detail]'))return;
+ if(repairs>12)return;
+ const route={...currentRoute};
+ replay=true;
+ try{if(renderRoute(route)){repairs++;update(route,'replace')}}finally{replay=false}
+}
+if(host)new MutationObserver(()=>{
+ if(repairTimer)clearTimeout(repairTimer);
+ repairTimer=setTimeout(repairAfterSync,350);
+}).observe(host,{childList:true,subtree:false});
+window.addEventListener('pageshow',()=>{if(restoring)tryRestore();else repairAfterSync()});
+window.sxNavigationHistoryVersion='v13';
 })();
 </script>
 </body></html>
