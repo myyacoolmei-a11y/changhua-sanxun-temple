@@ -75,6 +75,7 @@ app.get('/', async (req, res, next) => {
   let token;try{token=decodeURIComponent(match[1])}catch{return res.redirect('/login')}
   const result=await pool.query(`SELECT 1 FROM temple_sessions s JOIN temple_users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now() AND u.enabled=true`,[hashToken(token)]);
   if(!result.rowCount)return res.redirect('/login');
+  res.set('Cache-Control','no-store');
   return res.sendFile(path.join(__dirname,'public','index.html'));
  }catch(error){next(error)}
 });

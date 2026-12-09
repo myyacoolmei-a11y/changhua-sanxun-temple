@@ -8,7 +8,7 @@
   const status=(message,warning=false)=>{
   const el=$();
   if(!el)return;
-  el.textContent=message;
+  el.textContent=message; const panel=el.parentElement; if(panel){let alertBox=document.getElementById('temple-sync-inline-warning');if(warning&&!alertBox){alertBox=document.createElement('div');alertBox.id='temple-sync-inline-warning';alertBox.setAttribute('role','alert');alertBox.style.cssText='padding:8px 12px;background:#fff0d8;color:#884600;font-size:13px;';const text=document.createElement('span');alertBox.appendChild(text);const backupBtn=document.createElement('button');backupBtn.type='button';backupBtn.textContent='下載本機備份';backupBtn.onclick=backup;alertBox.appendChild(backupBtn);const header=document.querySelector('header');if(header)header.insertAdjacentElement('afterend',alertBox);else document.body.prepend(alertBox);}if(alertBox){alertBox.hidden=!warning;alertBox.firstChild.textContent=message+' ';}}
   el.style.background=warning?'#fff0d8':'#e0f2eb';
   el.style.color=warning?'#884600':'#075d53';
   // 正常時隱藏整個同步提示框，異常時顯示
@@ -63,9 +63,10 @@
     }
   }catch(e){console.error(e);warning()}}
   function ui(){
-    const b=document.createElement('div');b.style.cssText='position:fixed;right:12px;bottom:12px;z-index:99999;max-width:350px;background:#e0f2eb;color:#075d53;padding:12px;border-radius:12px;box-shadow:0 4px 15px #0002;font:13px sans-serif;';
+    const b=document.createElement('div');b.id='temple-sync-panel';b.style.cssText='display:none;position:static;z-index:99999;max-width:350px;background:#e0f2eb;color:#075d53;padding:12px;border-radius:12px;box-shadow:0 4px 15px #0002;font:13px sans-serif;';
     b.innerHTML='<div id="temple-sync-box">☁️ 正在檢查雲端資料…</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px"><button type="button" id="temple-backup">下載此裝置資料備份</button><button type="button" id="temple-import" style="display:none">管理員首次匯入</button><button type="button" id="temple-refresh">重新同步</button></div>';
     document.body.appendChild(b);
+    const css=document.createElement('style');css.textContent='#temple-sync-panel{display:none!important} #sanxun-admin-settings-tools>#temple-sync-panel{display:block!important;position:static!important} #sanxun-admin-settings-notice[hidden]{display:none!important} #sanxun-admin-settings-notice{position:static!important;box-shadow:none!important;z-index:auto!important}';document.head.appendChild(css);
     document.getElementById('temple-backup').onclick=backup;
     document.getElementById('temple-import').onclick=initialize;
     document.getElementById('temple-refresh').onclick=()=>{if(failed){alert('已發生儲存衝突，請先下載本機備份，避免覆蓋資料。');return}void refresh()};
