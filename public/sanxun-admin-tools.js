@@ -14,7 +14,7 @@
  #${ID}-dialog .sanxun-close{float:right;border:1px solid #d7e4e7;padding:6px 11px;border-radius:8px;background:white;cursor:pointer}
  #${ID}-tools{margin-top:16px}
  #${ID}-tools>div{position:static!important;right:auto!important;bottom:auto!important;max-width:none!important;box-shadow:none!important;padding:16px!important;background:#edf8f5!important;border:1px solid #d1e8e2}
- #${ID}-notice[hidden]{display:none!important}#${ID}-notice{position:fixed;right:16px;bottom:16px;background:#fff0d8;color:#884600;padding:12px 16px;z-index:99999;border-radius:10px;box-shadow:0 3px 16px #0002;cursor:pointer}
+ #${ID}-notice[hidden]{display:none!important}#${ID}-notice{position:static;background:#fff0d8;color:#884600;padding:12px 16px;z-index:99999;border-radius:10px;box-shadow:0 3px 16px #0002;cursor:pointer}
  `;
  document.head.appendChild(css);
  let overlay,tools,notice,moved=false;
@@ -28,7 +28,7 @@
   overlay.addEventListener('click',e=>{if(e.target===overlay)close()});
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!overlay.hidden)close()});
   tools=document.getElementById(ID+'-tools');
-  notice=document.createElement('button');notice.type='button';notice.id=ID+'-notice';notice.hidden=true;notice.onclick=open;document.body.appendChild(notice);
+  notice=document.createElement('button');notice.type='button';notice.id=ID+'-notice';notice.hidden=true;notice.onclick=open;const header=document.querySelector('header');if(header)header.insertAdjacentElement('afterend',notice);else document.body.prepend(notice);
  }
  function sidebar(){
   // 避免誤抓內文；優先選選單中可操作的宮務行政項目。
