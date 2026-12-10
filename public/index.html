@@ -1613,22 +1613,24 @@ const saved=()=>{try{return fromHash()||parse(sessionStorage.getItem(KEY))||pars
 const hash=r=>r.type==='profile'?'#sxprofile='+enc(r.id):r.type==='activity'?'#sxactivity='+enc(r.id):'#sx='+enc(r.name);
 const equal=(a,b)=>!!a&&!!b&&a.type===b.type&&(a.type==='module'?a.name===b.name:a.id===b.id&&(a.type!=='profile'||(a.tab||'全部歷史')===(b.tab||'全部歷史')));
 let target=saved();let currentRoute=target||{type:'module',name:'首頁總覽'};
-let restoring=true, replay=false, initialized=false, retries=0;
+let restoring=true, replay=false, initialized=false, retries=0, nested=0;
+let trail=Array.isArray(history.state?.sxTrailV14)?history.state.sxTrailV14.filter(valid):[];
 function persist(r){if(!valid(r))return;try{const val=JSON.stringify(r);sessionStorage.setItem(KEY,val);localStorage.setItem(KEY,val)}catch(e){}}
 function update(r,method='replace'){
  if(!valid(r))return;
  currentRoute=r;persist(r);
- const state={...(history.state||{}),sxRouteV12:r};
+ const state={...(history.state||{}),sxRouteV12:r,sxTrailV14:trail};
  if(method==='push')history.pushState(state,'',base()+hash(r));
  else history.replaceState(state,'',base()+hash(r));
 }
 // Keep the old V9 helper from overwriting the requested page while bootstrapping.
 function entered(r){
- if(replay)return;
+ if(replay||nested)return;
  if(restoring){return}
  if(!valid(r)||equal(currentRoute,r))return;
  // V9 may already have replaced the current URL; restore the previous entry before pushing.
- history.replaceState({...history.state,sxRouteV12:currentRoute},'',base()+hash(currentRoute));
+ history.replaceState({...history.state,sxRouteV12:currentRoute,sxTrailV14:trail},'',base()+hash(currentRoute));
+ trail=[...trail,currentRoute];
  update(r,'push');
 }
 const previousGo=go;
@@ -1639,15 +1641,15 @@ go=function(name){
 };window.go=go;
 const previousProfile=window.sanxunProfile;
 if(typeof previousProfile==='function')window.sanxunProfile=function(id,tab){
- const result=previousProfile.apply(this,arguments);
+ let result; nested++;try{result=previousProfile.apply(this,arguments)}finally{nested--;}
  if(document.querySelector('#content .sx-person-basics'))entered({type:'profile',id:String(id),tab:tab||'全部歷史'});
  return result;
 };
 if(typeof showActivity==='function'){
  const previousActivity=showActivity;
  showActivity=function(id,q){
-  const result=previousActivity.apply(this,arguments);
-  if(typeof activityById==='function'&&activityById(id))entered({type:'activity',id:String(id)});
+  let result; nested++;try{result=previousActivity.apply(this,arguments)}finally{nested--;}
+  if(typeof activityById==='function'&&activityById(id)&&document.querySelector('#content #rosterRows'))entered({type:'activity',id:String(id)});
   return result;
  };
  window.showActivity=showActivity;
@@ -1691,18 +1693,29 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 window.addEventListener('pageshow',tryRestore);
 window.addEventListener('popstate',e=>{
  const route=e.state?.sxRouteV12||fromHash();if(!route)return;
- restoring=false;replay=true;
+ restoring=false;replay=true;trail=Array.isArray(e.state?.sxTrailV14)?e.state.sxTrailV14.filter(valid):[];
  try{if(renderRoute(route))update(route,'replace')}finally{replay=false}
 });
-window.sxNavigateBack=function(){if(history.length>1){history.back()}else if(currentRoute.type==='activity')go('活動管理');else go('信眾管理')};
-// Keep the in-page profile back button mapped to the actual browser history.
+window.sxNavigateBack=function(){
+ if(trail.length){history.back();return;}
+ // A directly opened link has no internal previous page; never leave the app.
+ if(currentRoute.type!=='module'||currentRoute.name!=='首頁總覽'){
+  const route={type:'module',name:'首頁總覽'};replay=true;
+  try{if(renderRoute(route))update(route,'replace')}finally{replay=false}
+ }
+};
 const host=document.getElementById('content');
+const backLabel=/^(?:←\s*)?(?:上一頁|上一步|返回信眾管理|返回活動管理|返回活動名冊)$/;
 function bindBack(){
- if(!document.querySelector('#content .sx-person-basics'))return;
- const btn=[...document.querySelectorAll('#content .moduleHead button')].find(b=>/上一頁|返回信眾管理/.test(b.textContent));
- if(btn){btn.textContent='← 上一頁';btn.onclick=()=>window.sxNavigateBack();btn.removeAttribute('onclick')}
+ for(const btn of document.querySelectorAll('#content .moduleHead button')){
+  if(!backLabel.test(btn.textContent.trim()))continue;
+  btn.removeAttribute('onclick');btn.type='button';btn.textContent='← 上一頁';btn.onclick=window.sxNavigateBack;
+ }
 }
+// Capture handles freshly rendered buttons before MutationObserver fires.
+document.addEventListener('click',e=>{const b=e.target.closest?.('#content .moduleHead button');if(!b||!backLabel.test(b.textContent.trim()))return;e.preventDefault();e.stopImmediatePropagation();window.sxNavigateBack();},true);
 if(host)new MutationObserver(bindBack).observe(host,{childList:true,subtree:false});
+bindBack();
 // On cloud hydration, the app can repaint the dashboard over a profile.
 // Re-open the selected profile only after its record exists; never persist that temporary dashboard.
 let repairTimer=null, repairs=0;
@@ -1711,7 +1724,7 @@ function repairAfterSync(){
  if(currentRoute?.type!=='profile'&&currentRoute?.type!=='activity')return;
  const main=document.getElementById('content');if(!main)return;
  if(currentRoute.type==='profile'&&main.querySelector('.sx-person-basics'))return;
- if(currentRoute.type==='activity'&&main.querySelector('.sx-activity-roster, .sx-roster-panel, [data-sx-activity-detail]'))return;
+ if(currentRoute.type==='activity'&&main.querySelector('#rosterRows, .sx-activity-roster, .sx-roster-panel, [data-sx-activity-detail]'))return;
  if(repairs>12)return;
  const route={...currentRoute};
  replay=true;
@@ -1722,7 +1735,7 @@ if(host)new MutationObserver(()=>{
  repairTimer=setTimeout(repairAfterSync,350);
 }).observe(host,{childList:true,subtree:false});
 window.addEventListener('pageshow',()=>{if(restoring)tryRestore();else repairAfterSync()});
-window.sxNavigationHistoryVersion='v13';
+window.sxNavigationHistoryVersion='v14';
 })();
 </script>
 <style id="sx-dashboard-links-style">
