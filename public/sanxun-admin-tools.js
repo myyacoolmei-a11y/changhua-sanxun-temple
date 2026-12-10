@@ -18,17 +18,26 @@
  `;
  document.head.appendChild(css);
  let overlay,tools,notice,moved=false;
- function open(){overlay.hidden=false;const close=overlay.querySelector('.sanxun-close');close?.focus()}
+ function open(){overlay.hidden=false;void loadBackups();const close=overlay.querySelector('.sanxun-close');close?.focus()}
  function close(){overlay.hidden=true}
  async function isAdmin(){try{const res=await fetch('/api/me',{credentials:'same-origin',cache:'no-store'});if(!res.ok)return false;const data=await res.json();return !!data.user?.admin}catch{return false}}
  function create(){
   overlay=document.createElement('div');overlay.id=ID+'-layer';overlay.hidden=true;
-  overlay.innerHTML=`<section id="${ID}-dialog" role="dialog" aria-modal="true" aria-label="系統設定"><button type="button" class="sanxun-close">關閉 ✕</button><h2>⚙️ 宮務行政 · 系統設定</h2><p>資料會在背景自動同步至共用資料庫。此處可下載本裝置備份、檢查狀態及手動重新同步。發生錯誤時會另行提醒。</p><div id="${ID}-tools"></div><p style="font-size:12px">注意：下載備份不等於資料庫還原。為防止覆蓋既有信眾資料，這裡不提供一鍵還原。</p></section>`;
+  overlay.innerHTML=`<section id="${ID}-dialog" role="dialog" aria-modal="true" aria-label="系統設定"><button type="button" class="sanxun-close">關閉 ✕</button><h2>⚙️ 宮務行政 · 系統設定</h2><p>資料會在背景自動同步至共用資料庫。此處可下載本裝置備份、檢查狀態及手動重新同步。發生錯誤時會另行提醒。</p><div id="${ID}-tools"></div><hr><h3>伺服器每日自動備份</h3><p>台灣時間每日建立一份雲端快照，保留最近 90 日。僅最高管理員可下載。</p><div id="${ID}-backups" aria-live="polite"></div><p style="font-size:12px">注意：下載備份不等於資料庫還原。為防止覆蓋既有信眾資料，這裡不提供一鍵還原。</p></section>`;
   document.body.appendChild(overlay);overlay.querySelector('.sanxun-close').onclick=close;
   overlay.addEventListener('click',e=>{if(e.target===overlay)close()});
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!overlay.hidden)close()});
   tools=document.getElementById(ID+'-tools');
   notice=document.createElement('button');notice.type='button';notice.id=ID+'-notice';notice.hidden=true;notice.onclick=open;const header=document.querySelector('header');if(header)header.insertAdjacentElement('afterend',notice);else document.body.prepend(notice);
+ }
+ async function loadBackups(){
+  const target=document.getElementById(ID+'-backups');if(!target)return;
+  target.textContent='讀取備份紀錄…';
+  try{const r=await fetch('/api/backups',{cache:'no-store',credentials:'same-origin'});if(!r.ok)throw Error('backup');const data=await r.json();target.replaceChildren();
+   const latest=data.backups?.[0];const status=document.createElement('p');status.textContent=latest?'最近成功備份：'+latest.day+' '+new Date(latest.created_at).toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei'})+'（版本 '+latest.revision+'）':'尚無成功備份紀錄';target.append(status);
+   if(latest){const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date());if(latest.day!==today){const warn=document.createElement('p');warn.textContent='⚠ 今日尚未完成備份';target.append(warn)}}
+   for(const b of data.backups||[]){const row=document.createElement('div');row.style.padding='5px 0';const a=document.createElement('a');a.href='/api/backups/'+encodeURIComponent(b.day);a.textContent=b.day+'｜下載 JSON 備份';row.append(a);target.append(row)}
+  }catch{target.textContent='無法取得備份紀錄，請檢查伺服器連線。'}
  }
  function sidebar(){
   // 避免誤抓內文；優先選選單中可操作的宮務行政項目。
