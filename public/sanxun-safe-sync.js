@@ -6,6 +6,7 @@
  const prefix='sanxun-sync-v2-pending:', archivePrefix='sanxun-sync-v2-recovery:';
  const pageId=globalThis.crypto?.randomUUID?.()||newId()+'-'+Math.random().toString(36).slice(2);
  let me=null,granted=[],version=null,initialized=false,ready=false,busy=false,refreshing=false,dirty=false,blocked=false,migration=false,conflict=false,storageFailed=false,backupDownloaded=false;
+ let recoveryNotice=false;
  let journalKey='',sourceJournal=null,baseSignature='',timer=null,legacy=null,cloud=null,bar,txt,backupBtn,retryBtn,adoptBtn,recoverSelect,recoverBtn,settingsBtn,initBtn,overlay;
  const read=k=>{try{return localStorage.getItem(k)}catch{return null}};
  const write=(k,v)=>{try{localStorage.setItem(k,v);return true}catch{return false}};
@@ -34,9 +35,9 @@
    if(bar)bar.dataset.locked=on?'yes':'no';
  }
  function status(message,kind='ok'){
-   if(!bar)return;txt.textContent=message;bar.dataset.kind=kind;
-   backupBtn.hidden=(kind==='ok'&&!admin())||!me;retryBtn.hidden=(!dirty&&!blocked&&!storageFailed)&&kind!=='error';
-   retryBtn.disabled=busy||refreshing||migration||conflict;
+   if(!bar)return;txt.textContent=message+(recoveryNotice?'｜舊資料已保留於本機備份，請管理員比對。':'');bar.dataset.kind=kind;
+   backupBtn.hidden=(kind==='ok'&&!admin()&&!recoveryNotice)||!me;retryBtn.hidden=(!dirty&&!blocked&&!storageFailed)&&kind!=='error';
+   retryBtn.disabled=busy||refreshing||migration;
    adoptBtn.hidden=!(migration||conflict);recoverBtn.hidden=recoverSelect.hidden=!migration||!recoverSelect.options.length;
    initBtn.hidden=!(me?.admin&&!initialized&&ready&&!migration);
    settingsBtn.hidden=!admin();settingsBtn.disabled=busy;
@@ -51,7 +52,7 @@
  function makeBackup(){
    const p=snapshot();const data={exportedAt:new Date().toISOString(),url:location.origin,cloudRevision:version,cloudConfirmed:ready&&initialized&&!dirty&&!migration&&!conflict&&!blocked,keys:{[keys[0]]:JSON.stringify(p.db),[keys[1]]:JSON.stringify(p.rosters),[keys[2]]:JSON.stringify(p.publicSubmissions)}};
    if((migration||!ready)&&legacy&&admin())data.previousBrowserKeys=legacy.raw;
-   if(admin()){
+   if(me){
      // Preserve old pre-cloud backups and recovery copies; never upload them automatically.
      data.recoveryCopies={};for(const k of allKeys().filter(k=>k.startsWith(archivePrefix+me.id+':')))data.recoveryCopies[k]=parse(read(k))||read(k);
      data.previousCloudLoadBackups={};for(const k of keys)if(read(k+'-precloud-backup')!==null)data.previousCloudLoadBackups[k]=read(k+'-precloud-backup');
@@ -98,18 +99,18 @@
    lock(false);status(saved?'☁ 雲端已儲存｜版本 '+version:'☁ 雲端已儲存｜本機快取空間不足',saved?'ok':'warning');
  }
  function queue(){
-   if(!ready||!initialized||migration||conflict){
+   if(!ready||!initialized||migration){
      // Normally the inert editing region prevents any edit in these states.
      status('⚠ 尚未連接可寫入的雲端版本，請先完成資料同步設定。','error');return false;
    }
    dirty=true;backupDownloaded=false;storageFailed=!journal();
    status(storageFailed?'⚠ 本機空間不足，資料尚未同步，請勿關閉頁面；立即下載備份。':'⏳ 已保留本機待同步紀錄，等待雲端確認…',storageFailed?'error':'pending');
-   clearTimeout(timer);timer=setTimeout(()=>void save(),180);return true;
+   clearTimeout(timer);if(!conflict)timer=setTimeout(()=>void save(),180);return true;
  }
  // All business save entry points share the same durable draft, including rosters and payments.
  persist=queue;saveRosters=queue;publicSave=queue;
  async function save(){
-   if(!dirty||busy||refreshing||!ready||!initialized||migration||conflict)return;
+   if(!dirty||busy||refreshing||!ready||!initialized||migration)return;
    if(editorOpen()){clearTimeout(timer);timer=setTimeout(()=>void save(),600);return;}
    busy=true;lock(true);storageFailed=!journal();status(storageFailed?'⚠ 本機快取失敗，正在嘗試雲端儲存，請勿關閉頁面。':'⏳ 正在儲存雲端，請稍候確認…',storageFailed?'error':'pending');
    try{
@@ -122,7 +123,7 @@
    }catch(e){
      blocked=true;conflict=e.http===409;dirty=true;storageFailed=!journal();
      status('⚠ '+(e.message||'雲端儲存失敗')+'。'+(storageFailed?'本機暫存失敗，務必立即下載備份，勿關閉頁面。':'未同步紀錄已保留，'+(conflict?'請下載備份並由管理員比對。':'連線恢復後會重試。')),'error');
-   }finally{busy=false;lock(conflict||migration);retryBtn.disabled=conflict||migration;settingsBtn.disabled=false;}
+   }finally{busy=false;lock(migration);retryBtn.disabled=migration;settingsBtn.disabled=false;}
  }
  async function refresh(){
    if(!ready||!initialized||busy||refreshing||dirty||migration||conflict||editorOpen())return;
@@ -135,7 +136,7 @@
      if(result.revision<version)throw Error('雲端回傳較舊版本，已停止更新');
      if(result.revision!==version)settle(result);else if(!storageFailed)status('☁ 雲端已儲存｜版本 '+version);
    }catch(e){blocked=true;status('⚠ 無法確認雲端最新資料：'+e.message+'。目前畫面保留，請檢查連線。','error');}
-   finally{refreshing=false;retryBtn.disabled=busy||!ready||migration||conflict;if(dirty)void save();}
+   finally{refreshing=false;retryBtn.disabled=busy||!ready||migration;if(dirty)void save();}
  }
  function migrationPrompt(reason){
    migration=true;lock(true);recoverSelect.replaceChildren();for(const x of listDrafts()){
@@ -159,7 +160,7 @@
      const result=await request('/api/sync');if(!result.initialized||result.protocol!==PROTOCOL)throw Error('雲端尚未初始化或版本不符');
      // Other drafts remain available for manual recovery; do not remove them just because the UI is refreshed.
      sourceJournal=null;settle(result);
-   }catch(e){status('⚠ 無法載入雲端資料：'+e.message,'error');}finally{busy=false;lock(migration||conflict);settingsBtn.disabled=false;}
+   }catch(e){status('⚠ 無法載入雲端資料：'+e.message,'error');}finally{busy=false;lock(migration);settingsBtn.disabled=false;}
  }
  async function initialize(){
    if(!me?.admin||initialized||busy)return;
@@ -200,12 +201,18 @@
      const oldSignature=signature(legacy.payload),serverSignature=signature(result.payload);
      const corrupt=keys.some((k,i)=>{if(legacy.raw[k]===null)return false;const v=parse(legacy.raw[k]);return i===2?!Array.isArray(v):!v||typeof v!=='object'||Array.isArray(v);});
      const drafts=listDrafts();
-     if(drafts.length){migrationPrompt('找到先前尚未同步的紀錄');return;}
+     
      // First upgrade from v1 has no trustworthy local base. Preserve differing legacy copies instead of guessing.
-     if(hasBrowserData&&(corrupt||(oldSignature!==serverSignature&&read(markerKey())!==oldSignature))){migrationPrompt('此裝置的既有資料與雲端版本不同，可能有尚未上傳的內容');return;}
+     if(drafts.length||(hasBrowserData&&(corrupt||(oldSignature!==serverSignature&&read(markerKey())!==oldSignature)))){
+       // Preserve the untrusted local snapshot and all previous drafts before changing the view.
+       // Never submit an unknown-base snapshot as a current cloud revision.
+       const recovery={exportedAt:new Date().toISOString(),previousBrowserKeys:legacy.raw,payload:legacy.payload,pendingDrafts:drafts.map(x=>x.draft)};
+       if(!archive(recovery)){migrationPrompt('本機空間不足，無法安全保存舊資料');return;}
+       recoveryNotice=true;
+     }
      settle(result);
    }catch(e){ready=false;status('⚠ 無法安全開啟系統：'+e.message+'。資料尚未覆蓋，請檢查連線後重試。','error');retryBtn.hidden=false;retryBtn.disabled=false;}
-   finally{busy=false;lock(!ready||!initialized||migration||conflict);settingsBtn.disabled=false;}
+   finally{busy=false;lock(!ready||!initialized||migration);settingsBtn.disabled=false;}
  }
  window.addEventListener('beforeunload',e=>{if(dirty||migration||conflict||busy){e.preventDefault();e.returnValue='';}});
  // Logout must not silently abandon edits; keep draft until an explicit decision.
