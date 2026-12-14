@@ -28,12 +28,15 @@
  const admin=()=>!!me&&(me.admin||String(me.username||'').toLowerCase()==='boss');
  const editorOpen=()=>!!document.querySelector('#editOverlay,#sx-booking-overlay,.modalBackdrop');
  function lock(on){
-   for(const node of [document.querySelector('#side'),document.querySelector('#content'),document.querySelector('header.top')])if(node)node.inert=on;
+   // Keep navigation and recovery controls usable once authentication is confirmed.
+   for(const node of [document.querySelector('#side'),document.querySelector('header.top')])if(node)node.inert=!me;
+   const content=document.querySelector('#content');if(content)content.inert=on;
+   if(bar)bar.dataset.locked=on?'yes':'no';
  }
  function status(message,kind='ok'){
    if(!bar)return;txt.textContent=message;bar.dataset.kind=kind;
    backupBtn.hidden=(kind==='ok'&&!admin())||!me;retryBtn.hidden=(!dirty&&!blocked&&!storageFailed)&&kind!=='error';
-   retryBtn.disabled=busy||refreshing||!ready||migration||conflict;
+   retryBtn.disabled=busy||refreshing||migration||conflict;
    adoptBtn.hidden=!(migration||conflict);recoverBtn.hidden=recoverSelect.hidden=!migration||!recoverSelect.options.length;
    initBtn.hidden=!(me?.admin&&!initialized&&ready&&!migration);
    settingsBtn.hidden=!admin();settingsBtn.disabled=busy;
@@ -138,7 +141,7 @@
    migration=true;lock(true);recoverSelect.replaceChildren();for(const x of listDrafts()){
      const o=document.createElement('option');o.value=x.key;o.textContent=new Date(x.draft.savedAt).toLocaleString('zh-TW')+'｜原版本 '+x.draft.revision;recoverSelect.append(o);
    }
-   status('⚠ '+reason+'。先下載備份，再選擇如何繼續；系統不會自動覆蓋。','error');
+   status('⚠ '+reason+'。選單可切換，目前暫停資料編輯。請按「下載本機備份」，確認檔案已保存後，再按「使用雲端版本」恢復操作；有待同步草稿則可選擇續傳。','error');
  }
  async function recover(){
    if(!backupDownloaded){download();return alert('已發出備份下載，確認檔案已保存後，再按一次「續傳未同步資料」。');}
@@ -166,7 +169,7 @@
    busy=true;lock(true);try{settle(await request('/api/sync/initialize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({protocol:PROTOCOL,payload:snapshot()})}));}catch(e){status('⚠ 首次匯入失敗：'+e.message,'error');}finally{busy=false;lock(!initialized);}
  }
  function ui(){
-   const style=document.createElement('style');style.textContent=`#sx-safe-sync{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:0 0 6px;padding:6px 14px;background:#eef7f2;color:#286653;font-size:12px;line-height:1.5;border-bottom:1px solid #dce9e2}#sx-safe-sync[data-kind=error],#sx-safe-sync[data-kind=warning]{background:#fff0d8;color:#884600;border-color:#e6c89b}#sx-safe-sync[data-kind=pending]{background:#f1f5f6;color:#355964}#sx-safe-sync button,#sx-safe-sync select,#sx-sync-settings button{font:inherit;padding:5px 10px;border:1px solid #c6d9d1;border-radius:7px;background:white;color:#23594d;cursor:pointer}#sx-safe-sync button:disabled{opacity:.55;cursor:default}#sx-safe-sync [hidden],#sx-sync-settings[hidden]{display:none!important}#sx-sync-settings{position:fixed;inset:0;background:#001c2c80;display:grid;place-items:center;z-index:100100;padding:18px}#sx-sync-settings section{width:min(620px,100%);max-height:85vh;overflow:auto;background:#fff;border-radius:16px;padding:22px;color:#173d39}#sx-sync-settings a{color:#08736b;text-decoration:underline}#sx-sync-settings .sx-version-row{padding:7px 0;border-bottom:1px solid #e2ece8;font-size:13px}#sx-sync-settings .sx-close{float:right}`;document.head.append(style);
+   const style=document.createElement('style');style.textContent=`#sx-safe-sync{position:sticky;top:0;z-index:90;display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:0 0 6px;padding:6px 14px;background:#eef7f2;color:#286653;font-size:12px;line-height:1.5;border-bottom:1px solid #dce9e2}#sx-safe-sync[data-kind=error],#sx-safe-sync[data-kind=warning]{background:#fff0d8;color:#884600;border-color:#e6c89b}#sx-safe-sync[data-kind=pending]{background:#f1f5f6;color:#355964}#sx-safe-sync button,#sx-safe-sync select,#sx-sync-settings button{font:inherit;padding:5px 10px;border:1px solid #c6d9d1;border-radius:7px;background:white;color:#23594d;cursor:pointer}#sx-safe-sync[data-locked=yes] #sx-sync-text{flex-basis:100%;font-weight:700}#sx-safe-sync[data-locked=yes] #sx-sync-backup,#sx-safe-sync[data-locked=yes] #sx-sync-adopt{background:#fff;color:#873d00;border-color:#c89051;font-weight:700}#sx-safe-sync button:disabled{opacity:.55;cursor:default}#sx-safe-sync [hidden],#sx-sync-settings[hidden]{display:none!important}#sx-sync-settings{position:fixed;inset:0;background:#001c2c80;display:grid;place-items:center;z-index:100100;padding:18px}#sx-sync-settings section{width:min(620px,100%);max-height:85vh;overflow:auto;background:#fff;border-radius:16px;padding:22px;color:#173d39}#sx-sync-settings a{color:#08736b;text-decoration:underline}#sx-sync-settings .sx-version-row{padding:7px 0;border-bottom:1px solid #e2ece8;font-size:13px}#sx-sync-settings .sx-close{float:right}`;document.head.append(style);
    bar=document.createElement('div');bar.id='sx-safe-sync';bar.setAttribute('role','status');bar.innerHTML='<span id="sx-sync-text">☁ 正在確認雲端版本…</span><button type="button" id="sx-sync-backup" hidden>下載本機備份</button><button type="button" id="sx-sync-retry" hidden>重試同步</button><select id="sx-sync-drafts" aria-label="選擇未同步紀錄" hidden></select><button type="button" id="sx-sync-recover" hidden>續傳未同步資料</button><button type="button" id="sx-sync-adopt" hidden>使用雲端版本</button><button type="button" id="sx-sync-init" hidden>首次匯入</button><button type="button" id="sx-sync-settings-btn" hidden>資料備份與版本</button>';
    const header=document.querySelector('header.top');if(header)header.after(bar);else document.body.prepend(bar);
    const $=id=>document.getElementById(id);txt=$('sx-sync-text');backupBtn=$('sx-sync-backup');retryBtn=$('sx-sync-retry');adoptBtn=$('sx-sync-adopt');recoverSelect=$('sx-sync-drafts');recoverBtn=$('sx-sync-recover');settingsBtn=$('sx-sync-settings-btn');initBtn=$('sx-sync-init');
@@ -186,7 +189,7 @@
  async function boot(){
    if(busy)return;busy=true;lock(true);
    try{
-     const u=await request('/api/me');me=u.user;granted=me.permissions||[];journalKey=prefix+me.id+':'+pageId;
+     const u=await request('/api/me');me=u.user;if(!me)throw Error('登入資料異常');granted=me.permissions||[];lock(true);journalKey=prefix+me.id+':'+pageId;
      if(!legacy)legacy={raw:rawBrowser(),payload:snapshot()};
      const result=await request('/api/sync');cloud=result;
      if(result.protocol!==PROTOCOL)throw Error('伺服器尚未更新為新版同步程式');
